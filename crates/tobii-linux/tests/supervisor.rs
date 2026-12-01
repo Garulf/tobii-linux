@@ -15,6 +15,7 @@ use common::link::{Link, Plugged, WAIT, plug, until};
 use common::*;
 use tobii_device::streams::SILENCE_TIMEOUT;
 use tobii_device::{DeviceError, TrackerSession};
+use tobii_gaze::device::gaze_command;
 use tobii_gaze::operation::{Operation, OperationError};
 use tobii_linux::service::clock::{Clocks, wine_clock};
 use tobii_linux::service::enabled::EnabledState;
@@ -585,6 +586,56 @@ fn display_override_wins_over_device() {
         let (mut command, _subscription, _) = streaming_client(port).await;
         let response = display_area_property(&mut command).await;
         assert_eq!(decode_display_area(&response).unwrap().to_vec(), float32_corners(&ALBEDO_AREA));
+        assert!(link.stop().await);
+        service.close();
+        accept.abort();
+    });
+}
+
+/// The 4 mm square an ET5 reported after losing its settings (live, albedo, 2026-12-01).
+const RESET_AREA: Corners = [[-2.0, 2.0, 0.0], [2.0, 2.0, 0.0], [-2.0, -2.0, 0.0]];
+
+/// Options whose display record holds `display_args`, in a directory of its own.
+fn options_with_display_record(test: &str, display_args: &str) -> Options {
+    let directory = std::env::temp_dir().join(format!("tobii-linux-{test}-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let record = directory.join("display-setup.json");
+    std::fs::write(&record, format!(r#"{{"display_args":{display_args},"monitor":null}}"#)).unwrap();
+    Options { display_record: Some(record), ..options("ET5-TEST") }
+}
+
+#[test]
+fn sessions_restore_the_recorded_display_area_like_the_runtime() {
+    run(async {
+        let options = options_with_display_record("restore-area", &format!("{:?}", DEVICE_AREA.concat()));
+        let (service, _port, accept) = service(options).await;
+        let device = FakeTracker::streaming().holding_display_area(RESET_AREA);
+        let slot = Plugged::new(Mutex::new(Some(device.clone())));
+        let mut link = Link::start(&service, false, &slot);
+        streaming(&service).await;
+        let commands = device.commands();
+        let restore = commands.iter().position(|c| *c == gaze_command::SET_DISPLAY_AREA).expect("1440 sent");
+        let read = commands.iter().position(|c| *c == command::GET_DISPLAY_AREA).expect("1430 sent");
+        assert!(restore < read, "the area is restored before the session reads it: {commands:?}");
+        assert_eq!(device.display_area(), Some(DEVICE_AREA));
+        assert_eq!(service.display_area(), Some(DEVICE_AREA));
+        assert_eq!(*link.areas.lock().unwrap(), [DEVICE_AREA]);
+        assert!(link.stop().await);
+        service.close();
+        accept.abort();
+    });
+}
+
+#[test]
+fn without_a_display_record_the_tracker_keeps_its_area() {
+    run(async {
+        let (service, _port, accept) = service(options("ET5-TEST")).await;
+        let device = FakeTracker::streaming().holding_display_area(RESET_AREA);
+        let slot = Plugged::new(Mutex::new(Some(device.clone())));
+        let mut link = Link::start(&service, false, &slot);
+        streaming(&service).await;
+        assert!(!device.commands().contains(&gaze_command::SET_DISPLAY_AREA));
+        assert_eq!(service.display_area(), Some(RESET_AREA));
         assert!(link.stop().await);
         service.close();
         accept.abort();

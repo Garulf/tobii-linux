@@ -25,7 +25,7 @@ pub mod tet_tcp;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -487,6 +487,11 @@ impl PrpService {
     /// The configured display area, else the one the tracker holds; `None` when neither exists.
     pub fn display_area(&self) -> Option<Corners> {
         self.0.display_area.get()
+    }
+
+    /// Where `tobii-linux-setup` records the last display setup.
+    pub fn display_record(&self) -> &Path {
+        &self.0.display_record
     }
 
     pub fn presence(&self) -> UserPresence {
