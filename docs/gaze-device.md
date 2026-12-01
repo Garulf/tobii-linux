@@ -125,9 +125,18 @@ enumerate. Before the synchroniser it calls `0x140279320`, which sets the
 output frequency only for a stored 60 or 120 Hz advanced-gaze setting.
 
 Compared with Linux (`driver.TrackerSession`): every step that changes device
-state is already sent except 1440, which rewrites the display area the device
-already holds (live: `screenplane.setpm` corners equal the 1430 reply to the
-last digit). Everything else is a getter.
+state is already sent. Everything else is a getter. In normal operation 1440
+rewrites the display area the device already holds (live: `screenplane.setpm`
+corners equal the 1430 reply to the last digit), but a tracker can lose it:
+on 2026-11-30 albedo's ET5 came back from a USB failure with calibration id 0
+and a 4 mm square display area (1430: (-2, 2, 0), (2, 2, 0), (-2, -2, 0)).
+The service put the profile's calibration back (1110), and the device then
+reported both eyes invalid (validity 4) in every gaze record while head pose,
+computed on the host, still worked. `tobii-linux serve` therefore does step 6
+too: each tracker session first sends 1440 with the `display_args` of
+`display-setup.json` (the Linux `screenplane.setpm`, written by
+`tobii-linux-setup`), then reads 1430. Without that record nothing is sent; a
+refused 1440 is logged and the session goes on.
 
 ## Where the calibration lives
 

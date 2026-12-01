@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 
 use crate::calibration::{self, TRANSFER_TIMEOUT_S, load_backup, save_backup};
 use crate::device::{self, Eye, LocalCalibration};
+use crate::display::DisplayArea;
 use crate::error::{GazeError, Result};
 use crate::operation::{External, Io, OperationError, OperationResult};
 
@@ -63,6 +64,14 @@ pub fn recorded_monitor_key(path: &Path) -> Option<String> {
     let monitor = record.get("monitor")?;
     let text = |field: &str| monitor.get(field)?.as_str().filter(|text| !text.is_empty()).map(str::to_string);
     text("edid_id").or_else(|| text("key"))
+}
+
+/// The display area of the last display setup (its `display_args`), the counterpart of the
+/// runtime's `screenplane.setpm`. `None` when the record or a valid area is missing.
+pub fn recorded_display_area(path: &Path) -> Option<DisplayArea> {
+    let record: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    let numbers: Option<Vec<f64>> = record.get("display_args")?.as_array()?.iter().map(Value::as_f64).collect();
+    DisplayArea::from_floats(&numbers?).ok()
 }
 
 /// Tobii's `TrackedEyes` value as the eye the device tracks: 1 left, 2 right, else both.
@@ -607,6 +616,31 @@ mod tests {
             assert_eq!(recorded_monitor_key(&record).as_deref(), key, "{text}");
         }
         assert_eq!(default_display_record(Some("/data"), None), PathBuf::from("/data/tobii-linux/display-setup.json"));
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn display_area_comes_from_the_display_args() {
+        let directory = std::env::temp_dir().join(format!("tobii-gaze-display-area-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let record = directory.join(DISPLAY_RECORD);
+        assert_eq!(recorded_display_area(&record), None);
+        let albedo = r#"{"display_args":[-298.5,325.8,111.7,298.5,325.8,111.7,-298.5,10.2,-3.1],"monitor":null}"#;
+        std::fs::write(&record, albedo).unwrap();
+        let area = recorded_display_area(&record).unwrap();
+        assert_eq!(area.top_left, [-298.5, 325.8, 111.7]);
+        assert_eq!(area.top_right, [298.5, 325.8, 111.7]);
+        assert_eq!(area.bottom_left, [-298.5, 10.2, -3.1]);
+        for text in [
+            r#"{"display_args":[1,2,3]}"#,
+            r#"{"display_args":null}"#,
+            r#"{"display_args":["a",2,3,4,5,6,7,8,9]}"#,
+            r#"{"monitor":null}"#,
+            "not json",
+        ] {
+            std::fs::write(&record, text).unwrap();
+            assert_eq!(recorded_display_area(&record), None, "{text}");
+        }
         let _ = std::fs::remove_dir_all(directory);
     }
 

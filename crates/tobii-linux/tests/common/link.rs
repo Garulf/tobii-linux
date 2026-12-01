@@ -111,6 +111,7 @@ impl Link {
         }
         let clock = HostTime(Arc::new(ServiceTime(Arc::clone(service.clock()))));
         let (paused, gate) = (service.pause_flag(), service.release_gate());
+        let display_record = Some(service.display_record().to_path_buf());
         let mut link = TrackerLink::new(Backoff::new(BACKOFF_FIRST_S, 0.05, 10.0));
         let (stop, counters, starts) = (StopFlag::new(), Arc::clone(&link.counters), Arc::new(AtomicUsize::new(0)));
         let areas: Arc<Mutex<Vec<Corners>>> = Arc::default();
@@ -130,6 +131,7 @@ impl Link {
                     gate,
                     demand,
                     display_area,
+                    display_record,
                 };
                 link.run(&mut host, &stop);
             })

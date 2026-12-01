@@ -1,6 +1,6 @@
 //! Command-line entry point: descriptor probe, the head-pose session and the game service.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use tobii_device::streams::HostSuspendWatch;
 use tobii_device::supervisor::{Backoff, LinkHost, LinkState, TrackerLink};
 use tobii_device::{Channel, StopFlag, StopSignal, TrackerSession};
+use tobii_gaze::device::set_display_area;
+use tobii_gaze::profiles::recorded_display_area;
 use tobii_headpose::pipeline::DisplayArea;
 use tobii_service::prp_service::{DEFAULT_NAME, DEFAULT_PORT};
 use tokio::sync::mpsc;
@@ -346,6 +348,8 @@ pub struct ServiceLink<'a, C> {
     pub demand: Option<Arc<StreamDemand>>,
     /// The configured display area; each session reads the tracker's when `None`.
     pub display_area: Option<Corners>,
+    /// The record of the last display setup; each session first puts its area on the tracker.
+    pub display_record: Option<PathBuf>,
 }
 
 impl<C> std::fmt::Debug for ServiceLink<'_, C> {
@@ -368,6 +372,9 @@ impl<C: Channel> LinkHost for ServiceLink<'_, C> {
         let gate = Arc::clone(&self.gate);
         let Some(_usb) = gate.wait_open(stop) else { return Ok(()) };
         let mut session = (self.open)()?;
+        if let Some(record) = &self.display_record {
+            restore_display_area(&mut session, record);
+        }
         opened();
         let (requests, inbox) = std::sync::mpsc::channel();
         let _ = self.events.send(Event::Requests(requests));
@@ -390,6 +397,19 @@ impl<C: Channel> LinkHost for ServiceLink<'_, C> {
     fn now_s(&mut self) -> f64 {
         let now = rustix_monotonic();
         now as f64 / 1e6
+    }
+}
+
+/// What the runtime does at every tracker start ("Restoring screen plane from disk and
+/// applying to tracker"): 1440 with the recorded area. A tracker that lost its settings
+/// otherwise keeps a default area of a few millimetres and reports no valid gaze. A refusal
+/// is logged and the session goes on with whatever area the tracker holds.
+fn restore_display_area<C: Channel>(session: &mut TrackerSession<C>, record: &Path) {
+    let Some(area) = recorded_display_area(record) else { return };
+    let [top_left, top_right, bottom_left] = area.corners();
+    log::info!("restoring the display area of {} on the tracker", record.display());
+    if let Err(error) = session.try_call(|id| set_display_area(id, top_left, top_right, bottom_left)) {
+        log::warn!("the tracker did not take the recorded display area: {error}");
     }
 }
 
@@ -472,6 +492,7 @@ async fn run_service(
     };
     let feed = service_feed(&events, arguments.options.tet_tcp);
     let (paused, gate, demand) = (service.pause_flag(), service.release_gate(), service.stream_demand());
+    let display_record = service.display_record().to_path_buf();
     let stop = StopFlag::new();
     let (finished, done) = tokio::sync::oneshot::channel::<(u64, u64)>();
     let link_thread = {
@@ -492,6 +513,7 @@ async fn run_service(
                 gate,
                 demand: Some(demand),
                 display_area: session.corners,
+                display_record: Some(display_record),
             };
             link.run(&mut host, &stop);
             let _ = finished.send((link.sessions(), link.failures()));

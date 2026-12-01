@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use tobii_device::channel::{Channel, ChannelError};
 use tobii_device::clock::HostClock;
 use tobii_gaze::device::{STATUS_CALIBRATION_ID, STATUS_STRUCT, blob_calibration_id, gaze_command};
+use tobii_gaze::display::display_area_from_reply;
 use tobii_linux::tracker::HostTime;
 use tobii_protocol::Message;
 use tobii_protocol::camera_info::{CameraRecord, HardwareInfo, hardware_info_response};
@@ -263,6 +264,17 @@ impl FakeTracker {
         self
     }
 
+    /// Holds `area` (1430) until a 1440 replaces it, as a tracker reset to its default.
+    pub fn holding_display_area(self, area: [[f64; 3]; 3]) -> Self {
+        self.device().display_area = Some(area);
+        self
+    }
+
+    /// The display area the tracker holds now.
+    pub fn display_area(&self) -> Option<[[f64; 3]; 3]> {
+        self.device().display_area
+    }
+
     /// Holds every reply to `command` back for `delay`.
     pub fn slow_reply(self, command: u32, delay: Duration) -> Self {
         self.device().slow = Some((command, delay));
@@ -333,6 +345,11 @@ impl Device {
                 Some(area) => reply(&request, 0, &display_area_fields(area)),
                 None => reply(&request, REFUSED_STATUS, &[]),
             },
+            gaze_command::SET_DISPLAY_AREA => {
+                let area = display_area_from_reply(&values(&request.payload).unwrap()).unwrap();
+                self.display_area = Some(area.corners());
+                reply(&request, 0, &[])
+            }
             command::GET_DEVICE_STATUS if self.calibration_id.is_some() => {
                 let id = self.calibration_id.unwrap_or_default().to_string();
                 let header = struct_field(2, STATUS_STRUCT).unwrap();
