@@ -18,6 +18,7 @@ pub mod control;
 pub mod enabled;
 pub mod hub;
 pub mod link;
+pub mod opentrack;
 pub mod sesp;
 pub mod synthetic;
 pub mod tet_tcp;
@@ -474,6 +475,15 @@ impl PrpService {
 
     pub fn hub(&self) -> &Hub<HeadPoseSample> {
         &self.0.hub
+    }
+
+    /// Sends every head pose to an opentrack UDP receiver for as long as the service runs.
+    /// The sender counts as a head pose client, so the tracker streams images while it is set.
+    pub fn send_opentrack_udp(&self, target: SocketAddr) -> std::io::Result<()> {
+        let sender = opentrack::OpentrackSender::new(target)?;
+        log::info!("head pose to opentrack UDP receiver {target}");
+        self.0.hub.subscribe(move |sample| sender.send(sample));
+        Ok(())
     }
 
     pub fn gaze_hub(&self) -> Option<&Hub<GazeFrame>> {

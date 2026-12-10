@@ -1,5 +1,6 @@
 //! Command-line entry point: descriptor probe, the head-pose session and the game service.
 
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
@@ -57,6 +58,7 @@ fn serve_options() -> Vec<OptionSpec> {
         OptionSpec::flag("--no-gaze"),
         OptionSpec::choice("--route", &ROUTES),
         OptionSpec::choice("--sesp-positions", &["prp", "windows"]),
+        OptionSpec::text("--opentrack-udp"),
     ]);
     options
 }
@@ -186,10 +188,23 @@ pub struct Serve {
     pub port: i64,
     pub options: Options,
     pub wine_clock: String,
+    /// Where head pose also goes as opentrack UDP packets.
+    pub opentrack_udp: Option<SocketAddr>,
 }
 
 impl Serve {
-    fn from(values: &crate::args::Values) -> Self {
+    fn from(values: &crate::args::Values) -> std::result::Result<Self, String> {
+        let opentrack_udp = values
+            .text("--opentrack-udp")
+            .map(|text| {
+                text.parse().map_err(|_| {
+                    format!(
+                        "argument --opentrack-udp: invalid address: {} (expected IP:PORT)",
+                        crate::args::python_repr(text)
+                    )
+                })
+            })
+            .transpose()?;
         let session = Session::from(values);
         let options = Options {
             name: values.text("--name").unwrap_or(DEFAULT_NAME).into(),
@@ -205,13 +220,14 @@ impl Serve {
             )),
             ..Options::default()
         };
-        Self {
+        Ok(Self {
             session,
             host: values.text("--host").unwrap_or("127.0.0.1").into(),
             port: values.int("--port").unwrap_or(i64::from(DEFAULT_PORT)),
             options,
             wine_clock: values.text("--wine-clock").unwrap_or("auto").into(),
-        }
+            opentrack_udp,
+        })
     }
 }
 
@@ -484,6 +500,9 @@ async fn run_service(
         arguments.port,
         list_repr(&service.pipe_names())
     );
+    if let Some(target) = arguments.opentrack_udp {
+        service.send_opentrack_udp(target)?;
+    }
     let accept = service.serve(listener);
     let (events, received) = mpsc::unbounded_channel();
     let follow = {
@@ -610,8 +629,10 @@ pub fn parse(prog: &str, args: &[String]) -> std::result::Result<Command, Exit> 
             (Command::Headpose(Session::from(&values)), unknown)
         }
         "serve" => {
-            let (values, unknown) = subparser(prog, "serve", SERVE_HELP, serve_options()).parse_known(rest)?;
-            (Command::Serve(Box::new(Serve::from(&values))), unknown)
+            let parser = subparser(prog, "serve", SERVE_HELP, serve_options());
+            let (values, unknown) = parser.parse_known(rest)?;
+            let serve = Serve::from(&values).map_err(|message| parser.error(&message))?;
+            (Command::Serve(Box::new(serve)), unknown)
         }
         "demo" => (Command::Demo(rest.to_vec()), Vec::new()),
         _ => (Command::Setup(rest.to_vec()), Vec::new()),

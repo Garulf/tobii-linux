@@ -179,6 +179,13 @@ hardware.tobii-eye-tracker-5.headPoseService = {
 The service reads the models from `~/.local/share/tobii-linux/models` of the
 user it runs as; `headPoseService.models` names another directory.
 
+`opentrackUdp = "127.0.0.1:4242"` (`tobii-linux serve --opentrack-udp
+127.0.0.1:4242`) also sends each head pose to a program that reads opentrack's
+UDP output: six little-endian doubles, x, y, z in centimetres and yaw, pitch,
+roll in degrees, with the axes of opentrack's own Tobii tracker. Nothing is
+sent while no face is found. The tracker then streams head pose for as long as
+the service runs, even with no game connected.
+
 For the Tobii Experience app (tray icon, on/off, the Eye tracking page and
 the gaze preview), which runs the same service from login whether or not a
 game is running and starts the app with the graphical session:
