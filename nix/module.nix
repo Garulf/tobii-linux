@@ -13,7 +13,10 @@ let
     "--name" cfg.headPoseService.deviceName
   ] ++ lib.optionals (cfg.headPoseService.displayId != null) [
     "--display-id" cfg.headPoseService.displayId
-  ] ++ [ "--route" cfg.headPoseService.route ];
+  ] ++ [ "--route" cfg.headPoseService.route ]
+  ++ lib.optionals (cfg.headPoseService.opentrackUdp != null) [
+    "--opentrack-udp" cfg.headPoseService.opentrackUdp
+  ];
   serviceUnit = "tobii-head-pose.service";
 in {
   imports = [
@@ -112,6 +115,17 @@ in {
           applications: gaze on TCP 127.0.0.1:4455 and head pose over the
           bridge's streamengineservices pipe; see docs/tet-tcp.md. "both" serves
           both.
+        '';
+      };
+      opentrackUdp = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "127.0.0.1:4242";
+        description = ''
+          Also send head pose to an opentrack UDP receiver at this IP:PORT, in
+          opentrack's format (x, y, z in centimetres, yaw, pitch, roll in
+          degrees). The tracker then streams head pose for as long as the
+          service runs, even with no game connected. null sends nothing.
         '';
       };
     };

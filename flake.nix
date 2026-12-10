@@ -152,6 +152,7 @@
         models = "/srv/tobii-et5";
         displayArea = [ (-296.62) 326 111.82 300.38 326 111.82 (-296.62) 10.27 (-3.1) ];
       };
+      opentrackMachine = headPoseWith { opentrackUdp = "127.0.0.1:4242"; };
       experienceMachine = machineWith { experience.enable = true; };
       quietMachine = machineWith { experience = { enable = true; banner = false; autoSetup = false; }; };
       userUnits = machine: machine.config.systemd.user.services;
@@ -163,6 +164,8 @@
       served = nixpkgs.lib.hasInfix "serve --display -296.62" (execStart machine);
       deviceArea = !(nixpkgs.lib.hasInfix "--display" (execStart (headPoseWith { })));
       modelled = service.environment.TOBII_LINUX_MODELS == "/srv/tobii-et5";
+      opentrackSent = nixpkgs.lib.hasSuffix "--route both --opentrack-udp 127.0.0.1:4242" (execStart opentrackMachine)
+        && !(nixpkgs.lib.hasInfix "--opentrack-udp" (execStart machine));
       noApp = !((userUnits machine) ? tobii-linux-experience);
       app = (userUnits experienceMachine).tobii-linux-experience;
       experienceServed = nixpkgs.lib.hasInfix "/bin/tobii-linux serve --wine-clock auto --port 7760 --name ET5-LINUX"
@@ -178,7 +181,7 @@
       package = self.packages.${system}.default;
       experience = self.packages.${system}.tobii-experience;
       nixos-module = assert installed && ruled && served && deviceArea && modelled && noApp && experienceServed && experienceStarted
-        && experienceQuiet;
+        && experienceQuiet && opentrackSent;
         pkgs.runCommand "tobii-linux-nixos-module-eval" { } "touch $out";
     } // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
       wine-run = self.packages.${system}.wine-run;
