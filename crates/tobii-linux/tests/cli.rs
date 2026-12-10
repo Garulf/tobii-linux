@@ -13,6 +13,7 @@ usage: tobii-linux serve [-h] [--display TLX TLY TLZ TRX TRY TRZ BLX BLY BLZ]
                          [--wine-clock {auto,boottime,raw}] [--no-gaze]
                          [--route {both,prp,tet-tcp}]
                          [--sesp-positions {prp,windows}]
+                         [--opentrack-udp IP:PORT]
 ";
 const HEADPOSE_USAGE: &str = "\
 usage: tobii-linux headpose [-h] --display TLX TLY TLZ TRX TRY TRZ BLX BLY BLZ
@@ -87,6 +88,24 @@ fn serve_offers_both_routes_unless_told_otherwise() {
     assert_eq!(routes(&["--route", "both"]), (true, true));
     assert_eq!(routes(&["--route", "prp"]), (true, false));
     assert_eq!(routes(&["--route", "tet-tcp"]), (false, true));
+}
+
+#[test]
+fn serve_sends_opentrack_udp_only_when_asked() {
+    let args = |args: &[&str]| args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+    let Ok(Parsed::Serve(serve)) = parse("tobii-linux", &args(&["serve"])) else { panic!("serve did not parse") };
+    assert_eq!(serve.opentrack_udp, None);
+    let Ok(Parsed::Serve(serve)) = parse("tobii-linux", &args(&["serve", "--opentrack-udp", "127.0.0.1:4242"])) else {
+        panic!("serve did not parse")
+    };
+    assert_eq!(serve.opentrack_udp, Some("127.0.0.1:4242".parse().unwrap()));
+    assert_eq!(
+        usage_error(&["serve", "--opentrack-udp", "localhost"]),
+        format!(
+            "{SERVE_USAGE}tobii-linux serve: error: argument --opentrack-udp: invalid address: 'localhost' \
+             (expected IP:PORT)\n"
+        )
+    );
 }
 
 #[test]

@@ -5,6 +5,7 @@ usage: tobii-linux serve [-h] [--display TLX TLY TLZ TRX TRY TRZ BLX BLY BLZ]
                          [--wine-clock {auto,boottime,raw}] [--no-gaze]
                          [--route {both,prp,tet-tcp}]
                          [--sesp-positions {prp,windows}]
+                         [--opentrack-udp IP:PORT]
 
 options:
   -h, --help            show this help message and exit
@@ -40,3 +41,8 @@ options:
                         layer turns into the PRP route's positions (prp,
                         default), or unchanged as the Windows service does
                         (windows)
+  --opentrack-udp IP:PORT
+                        Also send each head pose to an opentrack UDP receiver,
+                        such as 127.0.0.1:4242: x, y, z in centimetres and
+                        yaw, pitch, roll in degrees, nothing while no face is
+                        found
